@@ -794,6 +794,62 @@ Select the desired version.
 
 At the top of the screen, you should see the "Schema ID" of the schema you have selected.
 
+Testing Alert Stream and Alert Schemas
+--------------------------------------
+
+When adding a new schema to the alert schema registry, you will want to test if the schema has been correctly added and
+whether the alerts are being properly deserialized. To do this, you will need to send test alerts to a test topic on
+the dev alert stream, and you will need to have loaded in the credentials that allow you to send to the alert stream.
+
+To do this, save the following credential setup in a file accessible only to your user"
+
+.. code-block:: bash
+
+  #!/usr/bin/env bash
+  # Fetches Kafka credentials from Vault — no plaintext secrets on disk.
+
+  module load vault 2>/dev/null
+
+  # Authenticate
+  vault login -method=ldap username="$USER" || {
+      echo "Vault login failed" >&2
+      exit 1
+  }
+
+  export AP_KAFKA_SERVER="rubin-alert-stream-broker-bootstrap-dev.slac.stanford.edu:9094"
+  export AP_KAFKA_TOPIC="chose-a-test-topic" # Pick a test topic from the dev alert stream
+  export AP_KAFKA_PRODUCER_USERNAME="username-used-for-testing" # Get the correct username from the vault
+
+  # Sensitive values come from Vault
+  export AP_KAFKA_PRODUCER_PASSWORD="$(vault kv get -field=username-used-for-testing-password secret/rubin/usdf-prompt-processing-dev/sasquatch)"
+
+This will load in the correct credentials from the vault without manually entering them. In the case above, replace
+"username-used-for-testing" with the actual credentials name from the vault, and pick the alert stream topic which
+you want to use.
+
+Run ap_verify with the credentials by sourcing the file and invoking the command in a subshell:
+
+.. code-block:: bash
+
+    (source /location/of/file/.alert_stream_file; ap_verify.py --dataset ap_verify_ci_dp1_ecdfs -j4 --output workspaces/stream_test;)
+
+Sourcing the file this way runs the command in a subshell, which prevents the credentials being loaded into the local environment
+and keeps them more secure. You can choose to use any of the ap_verify datasets and change where you want to write the
+output to.
+
+Additionally, you need to update the correct ApVerify.yaml file for your chosen dataset in a local version of ap_verify/pipelines.
+You can turn of the local alert writing by setting doWriteAlerts to False, and you need to turn on the alert producer.
+
+.. code-block:: bash
+    tasks:
+      # ApVerify override removed by excluding apPipe.
+      associateApdb:
+        class: lsst.ap.association.DiaPipelineTask
+        config:
+          doPackageAlerts: True
+          alertPackager.doWriteAlerts: False
+          alertPackager.doProduceAlerts: True
+
 
 DNS Records
 -----------
