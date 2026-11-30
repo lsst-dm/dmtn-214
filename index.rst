@@ -592,6 +592,8 @@ Granting users read-only access to a new topic
 Verify that the change worked by using Kafbat and going to the "Access Control List" section (see :ref:`kafbat-access`).
 There should be matching permissions with Resource=TOPIC, Permission=ALLOW, and Principal being the users who were granted access.
 
+.. _add-kafka-topic:
+
 Adding a new Kafka topic
 ------------------------
 
@@ -794,6 +796,98 @@ Select the desired version.
 
 At the top of the screen, you should see the "Schema ID" of the schema you have selected.
 
+.. _testing-alert-stream:
+
+Testing Alert Stream and Alert Schemas
+--------------------------------------
+
+When adding a new schema to the alert schema registry, you will want to test if the schema has been correctly added and
+whether the alerts are being properly deserialized. To do this, you will need to send test alerts to a test topic on
+the dev alert stream, and you will need to have loaded in the credentials that allow you to send to the alert stream.
+
+To do this, save the following credential setup in a file accessible only to your user.
+
+.. code-block:: bash
+
+  #!/usr/bin/env bash
+  # Fetches Kafka credentials from Vault — no plaintext secrets on disk.
+
+  module load vault 2>/dev/null
+
+  # Authenticate
+  vault login -method=ldap username="$USER" || {
+      echo "Vault login failed" >&2
+      exit 1
+  }
+
+  export AP_KAFKA_SERVER="rubin-alert-stream-broker-bootstrap-dev.slac.stanford.edu:9094"
+  export AP_KAFKA_TOPIC="choose-a-test-topic" # Pick a test topic from the dev alert stream
+  export AP_KAFKA_PRODUCER_USERNAME="username-used-for-testing" # Get the correct username from the vault
+
+  # Sensitive values come from Vault
+  export AP_KAFKA_PRODUCER_PASSWORD="$(vault kv get -field=username-used-for-testing-password secret/rubin/usdf-prompt-processing-dev/sasquatch)"
+
+This will load in the correct credentials from the vault without manually entering them. In the case above, replace
+"username-used-for-testing" with the actual credentials name from the vault, and pick the alert stream topic which
+you want to use. To view the current topics available, you can look up the topics in
+`dev Kafbat <https://usdfdev-prompt-processing.slac.stanford.edu/kafbat/>`__,
+`dev ArgoCD <https://usdfdev-prompt-processing.slac.stanford.edu/argo-cd/applications/argocd/sasquatch?view=tree>`__, or
+the `dev topic Helm values <https://github.com/lsst-sqre/phalanx/blob/main/applications/sasquatch/values-usdfdev-prompt-processing.yaml>`__.
+We do not allow new topics to be added ad-hoc without going through the helm chart, so if you do
+want a specific topic labeled for any reason, please follow the :ref:`instructions for adding a new topic <add-kafka-topic>`.
+Any existing topic can be used on dev for these tests.
+
+Run ap_verify with the credentials by sourcing the file and invoking the command in a subshell:
+
+.. code-block:: bash
+
+    (source /location/of/file/.alert_stream_file; ap_verify.py --dataset ap_verify_ci_dp1_ecdfs -j4 --output workspaces/stream_test;)
+
+Sourcing the file this way runs the command in a subshell, which prevents the credentials being loaded into the local environment
+and keeps them more secure. You can choose to use any of the ap_verify datasets and change where you want to write the
+output to. This file needs to be read/write protected, so create it and use `chmod 600` to secure the file. You can
+create it in `.lsst`, however there are a potential issue where the RSP may try and source it upon startup which will
+cause your RSP instance to fail. If that occurs, make sure you use `Reset user environment` when trying to spin up a
+new server. It will be located under the options when you are asked to choose a sever image.Reset user environment.
+
+Additionally, you need to update the correct ApVerify.yaml file for your chosen dataset in a local version of ap_verify/pipelines.
+You can turn off the local alert writing by setting doWriteAlerts to False, and you need to turn on the alert producer.
+
+.. code-block:: yaml
+
+    tasks:
+      # ApVerify override removed by excluding apPipe.
+      associateApdb:
+        class: lsst.ap.association.DiaPipelineTask
+        config:
+          doPackageAlerts: True
+          alertPackager.doWriteAlerts: False
+          alertPackager.doProduceAlerts: True
+
+Sending Test Alerts to Production (Experts Only)
+------------------------------------------------
+
+During extended outages, you can send test alerts to the production alert stream for community brokers to use.
+Check the topic and credentials carefully before running it, and coordinate
+with the brokers so they know the alerts are tests.
+
+Use ``alerts-simulated`` for tests that brokers should receive. For tests that should **not** be visible to brokers,
+use ``alert-stream-test`` instead. Do not send test alerts to a production science alert topic.
+
+Follow the :ref:`development test instructions <testing-alert-stream>` to prepare the dataset and pipeline configuration,
+authenticate to Vault, and create a credential setup file accessible only to your user (``chmod 600``). Use the
+following production settings in that file instead of the development exports:
+
+.. code-block:: bash
+
+    export AP_KAFKA_SERVER="rubin-alert-stream-bootstrap.slac.stanford.edu:9094"
+    export AP_KAFKA_TOPIC="alert-stream-test" # Change to alerts-simulated for broker-visible tests
+    export AP_KAFKA_PRODUCER_USERNAME="username-used-for-testing"
+    export AP_KAFKA_PRODUCER_PASSWORD="$(vault kv get -field=username-used-for-testing-password secret/rubin/usdf-prompt-processing/sasquatch)"
+
+Replace ``username-used-for-testing`` in both places with a production Vault credential name authorized to produce to
+the chosen topic. These are different from the dev version. Then source the file in a subshell and run ``ap_verify.py`` as in the development instructions.
+Confirm the topic is ``alerts-simulated`` before running if the alerts are intended for brokers.
 
 DNS Records
 -----------
