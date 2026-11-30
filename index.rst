@@ -840,7 +840,8 @@ output to.
 Additionally, you need to update the correct ApVerify.yaml file for your chosen dataset in a local version of ap_verify/pipelines.
 You can turn of the local alert writing by setting doWriteAlerts to False, and you need to turn on the alert producer.
 
-.. code-block:: bash
+.. code-block:: yaml
+
     tasks:
       # ApVerify override removed by excluding apPipe.
       associateApdb:
@@ -849,7 +850,6 @@ You can turn of the local alert writing by setting doWriteAlerts to False, and y
           doPackageAlerts: True
           alertPackager.doWriteAlerts: False
           alertPackager.doProduceAlerts: True
-
 
 DNS Records
 -----------
